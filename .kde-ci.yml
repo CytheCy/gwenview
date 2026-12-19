@@ -17,7 +17,6 @@ Dependencies:
     'frameworks/knewstuff': '@latest-kf6'
     'frameworks/kglobalaccel': '@latest-kf6'
     'frameworks/kxmlgui': '@latest-kf6'
-    'frameworks/purpose': '@latest-kf6'
     'frameworks/kguiaddons': '@latest-kf6'
     'frameworks/kitemmodels': '@latest-kf6'
     'frameworks/kiconthemes': '@latest-kf6'

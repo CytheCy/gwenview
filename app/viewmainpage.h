@@ -128,6 +128,8 @@ Q_SIGNALS:
 
     void goToBrowseModeRequested();
 
+    void moveCurrentImageRequested();
+
     void captionUpdateRequested(const QString &);
 
 public Q_SLOTS:

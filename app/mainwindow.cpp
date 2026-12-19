@@ -23,7 +23,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // Qt
 #include <QActionGroup>
 #include <QApplication>
-#include <QClipboard>
 #include <QDateTime>
 #include <QDialog>
 #include <QFileDialog>
@@ -42,12 +41,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifdef Q_OS_OSX
 #include <QFileOpenEvent>
 #endif
-#include <QJsonArray>
-#include <QJsonObject>
 
 // KF
 #include <KActionCategory>
 #include <KActionCollection>
+#include <KIO/CopyJob>
+#include <KIO/JobUiDelegate>
+#include <KJobWidgets>
 #include <KColorSchemeManager>
 #include <KColorSchemeMenu>
 #include <KDirLister>
@@ -57,23 +57,17 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include <KLinkItemSelectionModel>
 #include <KLocalizedString>
 #include <KMessageBox>
-#include <KMessageWidget>
 #include <KProtocolManager>
 #include <KRecentFilesAction>
 #include <KStandardActions>
 #include <KStandardShortcut>
 #include <KToggleFullScreenAction>
 #include <KToolBar>
-#include <KToolBarPopupAction>
 #include <KUrlComboBox>
 #include <KUrlNavigator>
 #include <KXMLGUIFactory>
 #ifndef GWENVIEW_SEMANTICINFO_BACKEND_NONE
 #include "lib/semanticinfo/semanticinfodirmodel.h"
-#endif
-#if HAVE_PURPOSE
-#include <Purpose/AlternativesModel>
-#include <Purpose/Menu>
 #endif
 
 // Local
@@ -183,7 +177,6 @@ struct MainWindow::Private {
     BrowseMainPage *mBrowseMainPage = nullptr;
     StartMainPage *mStartMainPage = nullptr;
     SideBar *mSideBar = nullptr;
-    KMessageWidget *mSharedMessage = nullptr;
     QStackedWidget *mViewStackedWidget = nullptr;
     FullScreenContent *mFullScreenContent = nullptr;
     SaveBar *mSaveBar = nullptr;
@@ -212,10 +205,6 @@ struct MainWindow::Private {
     KToggleAction *mShowMenuBarAction = nullptr;
     KToggleAction *mShowStatusBarAction = nullptr;
     QPointer<HudButtonBox> hudButtonBox = nullptr;
-#if HAVE_PURPOSE
-    Purpose::Menu *mShareMenu = nullptr;
-    KToolBarPopupAction *mShareAction = nullptr;
-#endif
     KHamburgerMenu *mHamburgerMenu = nullptr;
 
     SortedDirModel *mDirModel = nullptr;
@@ -253,14 +242,10 @@ struct MainWindow::Private {
         // Right side of splitter
         mContentWidget = new QWidget(mCentralSplitter);
 
-        mSharedMessage = new KMessageWidget(mContentWidget);
-        mSharedMessage->setVisible(false);
-
         mSaveBar = new SaveBar(mContentWidget, q->actionCollection());
         connect(mContextManager, &ContextManager::currentUrlChanged, mSaveBar, &SaveBar::setCurrentUrl);
         mViewStackedWidget = new QStackedWidget(mContentWidget);
         auto layout = new QVBoxLayout(mContentWidget);
-        layout->addWidget(mSharedMessage);
         layout->addWidget(mSaveBar);
         layout->addWidget(mViewStackedWidget);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -511,40 +496,17 @@ struct MainWindow::Private {
 
         view->addAction(KStandardActions::Preferences, q, &MainWindow::showConfigDialog);
 
+        action = view->addAction(QStringLiteral("move_folder"), q, &MainWindow::chooseMoveFolder);
+        action->setText(i18nc("@action:inmenu", "Move Folder…"));
+        action->setIcon(QIcon::fromTheme(QStringLiteral("folder-move"), QIcon::fromTheme(QStringLiteral("folder"))));
+        connect(mViewMainPage, &ViewMainPage::moveCurrentImageRequested, q, &MainWindow::moveCurrentImage);
+
         view->addAction(KStandardActions::ConfigureToolbars, q, &MainWindow::configureToolbars);
 
         auto *manager = KColorSchemeManager::instance();
         manager->setAutosaveChanges(true);
         auto *schemeMenu = KColorSchemeMenu::createMenu(manager, q);
         actionCollection->addAction(QStringLiteral("window-colorscheme-menu"), schemeMenu->menu()->menuAction());
-
-#if HAVE_PURPOSE
-        mShareAction = new KToolBarPopupAction(QIcon::fromTheme(QStringLiteral("document-share")), i18nc("@action Share images", "Share"), q);
-
-        mShareAction->setPopupMode(KToolBarPopupAction::InstantPopup);
-        actionCollection->addAction(QStringLiteral("share"), mShareAction);
-        mShareMenu = new Purpose::Menu(q);
-        mShareAction->setMenu(mShareMenu);
-
-        connect(mShareMenu, &Purpose::Menu::finished, q, [this](const QJsonObject &output, int error, const QString &message) {
-            if (error && error != KIO::ERR_USER_CANCELED) {
-                mSharedMessage->setText(i18n("Error while sharing: %1", message));
-                mSharedMessage->setMessageType(KMessageWidget::MessageType::Error);
-                mSharedMessage->animatedShow();
-            } else {
-                const QString url = output[QStringLiteral("url")].toString();
-
-                if (!url.isEmpty()) {
-                    mSharedMessage->setText(i18n("The shared image link (<a href=\"%1\">%1</a>) has been copied to the clipboard.", url));
-                    mSharedMessage->setMessageType(KMessageWidget::MessageType::Positive);
-                    mSharedMessage->animatedShow();
-                    QApplication::clipboard()->setText(url);
-                } else {
-                    mSharedMessage->setVisible(false);
-                }
-            }
-        });
-#endif
 
         auto alignWithSideBarWidgetAction = new AlignWithSideBarWidgetAction(q);
         alignWithSideBarWidgetAction->setSideBar(mSideBar);
@@ -582,9 +544,6 @@ struct MainWindow::Private {
         menu->addAction(mFullScreenAction);
         menu->addAction(mToggleSlideShowAction);
         menu->addSeparator();
-#if HAVE_PURPOSE
-        menu->addMenu(mShareMenu);
-#endif
         auto configureMenu = new QMenu(i18nc("@title:menu submenu for actions that open configuration dialogs", "Configure"));
         configureMenu->addAction(actionCollection->action(QStringLiteral("options_configure_keybinding")));
         configureMenu->addAction(actionCollection->action(QStringLiteral("options_configure_toolbars")));
@@ -819,25 +778,6 @@ struct MainWindow::Private {
         actionCollection->action(QStringLiteral("file_save_as"))->setEnabled(canSave);
         actionCollection->action(QStringLiteral("file_print"))->setEnabled(isRasterImage);
         actionCollection->action(QStringLiteral("file_print_preview"))->setEnabled(isRasterImage);
-
-#if HAVE_PURPOSE
-        const KFileItemList selectedFiles = mContextManager->selectedFileItemList();
-
-        if (selectedFiles.isEmpty()) {
-            mShareAction->setEnabled(false);
-        } else {
-            mShareAction->setEnabled(true);
-
-            QJsonArray urls;
-            for (const KFileItem &fileItem : selectedFiles) {
-                urls << QJsonValue(fileItem.url().toString());
-            }
-
-            mShareMenu->model()->setInputData(QJsonObject{{QStringLiteral("mimeType"), MimeTypeUtils::urlMimeType(url)}, {QStringLiteral("urls"), urls}});
-            mShareMenu->model()->setPluginType(QStringLiteral("Export"));
-            mShareMenu->reload();
-        }
-#endif
     }
 
     bool sideBarVisibility() const
@@ -1900,6 +1840,54 @@ void MainWindow::showConfigDialog(int page)
     connect(dialog, &KConfigDialog::settingsChanged, this, &MainWindow::loadConfig);
     dialog->setCurrentPage(page);
     dialog->show();
+}
+
+void MainWindow::chooseMoveFolder()
+{
+    const QUrl currentFolder(GwenviewConfig::moveFolder());
+    const QUrl folder = QFileDialog::getExistingDirectoryUrl(this,
+                                                             i18nc("@title:window", "Choose Move Folder"),
+                                                             currentFolder.isValid() ? currentFolder : d->mContextManager->currentDirUrl(),
+                                                             QFileDialog::ShowDirsOnly);
+    if (!folder.isValid() || folder.isEmpty()) {
+        return;
+    }
+    GwenviewConfig::setMoveFolder(folder.toString());
+    GwenviewConfig::self()->save();
+}
+
+void MainWindow::moveCurrentImage()
+{
+    const QUrl source = d->mViewMainPage->url();
+    if (!source.isValid() || source.isEmpty()) {
+        return;
+    }
+    const auto document = d->mViewMainPage->currentDocument();
+    if (document && document->isModified()) {
+        KMessageBox::error(this, i18nc("@info", "Save the changes to this image before moving it."));
+        return;
+    }
+
+    if (GwenviewConfig::moveFolder().isEmpty()) {
+        chooseMoveFolder();
+    }
+    const QUrl folder(GwenviewConfig::moveFolder());
+    if (!folder.isValid() || folder.isEmpty()) {
+        return;
+    }
+    if (source.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash) == folder.adjusted(QUrl::StripTrailingSlash)) {
+        KMessageBox::information(this, i18nc("@info", "This image is already in the move folder."));
+        return;
+    }
+
+    auto *job = KIO::move(QList<QUrl>{source}, folder);
+    KJobWidgets::setWindow(job, this);
+    job->uiDelegate()->setAutoErrorHandlingEnabled(true);
+    connect(job, &KJob::result, this, [source](KJob *finishedJob) {
+        if (!finishedJob->error()) {
+            DocumentFactory::instance()->forget(source);
+        }
+    });
 }
 
 void MainWindow::configureShortcuts()

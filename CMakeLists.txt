@@ -87,9 +87,7 @@ find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
 )
 find_package(KF6 ${KF_MIN_VERSION} OPTIONAL_COMPONENTS
     DocTools
-    Purpose
 )
-set(HAVE_PURPOSE ${KF6Purpose_FOUND})
 
 set(KActivitiesPackageName PlasmaActivities)
 find_package(${KActivitiesPackageName})

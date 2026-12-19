@@ -128,6 +128,8 @@ private Q_SLOTS:
      * @param page defines which page should be shown initially.
      */
     void showConfigDialog(int page = 0);
+    void chooseMoveFolder();
+    void moveCurrentImage();
     void loadConfig();
     void print();
     void printPreview();

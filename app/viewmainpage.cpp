@@ -122,6 +122,7 @@ struct ViewMainPagePrivate {
     QToolButton *mToggleSideBarButton = nullptr;
     QToolButton *mToggleThumbnailBarButton = nullptr;
     QToolButton *mMotionPhotoButton = nullptr;
+    QToolButton *mMoveButton = nullptr;
     ZoomWidget *mZoomWidget = nullptr;
     DocumentViewContainer *mDocumentViewContainer = nullptr;
     SlideContainer *mToolContainer = nullptr;
@@ -177,6 +178,12 @@ struct ViewMainPagePrivate {
         mMotionPhotoButton->hide();
 
         statusBarContainerLayout->addStretch();
+        mMoveButton = new StatusBarToolButton;
+        mMoveButton->setIcon(QIcon::fromTheme(QStringLiteral("edit-move"), QIcon::fromTheme(QStringLiteral("go-jump"))));
+        mMoveButton->setText(i18nc("@action:button", "Move"));
+        mMoveButton->setToolTip(i18nc("@info:tooltip", "Move this image to the configured folder"));
+        mMoveButton->hide();
+        statusBarContainerLayout->addWidget(mMoveButton);
         statusBarContainerLayout->addWidget(mMotionPhotoButton);
         statusBarContainerLayout->addWidget(mZoomWidget);
         //--
@@ -461,6 +468,7 @@ ViewMainPage::ViewMainPage(QWidget *parent, SlideShow *slideShow, KActionCollect
             d->currentView()->toggleMotionPhoto();
         }
     });
+    connect(d->mMoveButton, &QToolButton::clicked, this, &ViewMainPage::moveCurrentImageRequested);
     connect(d->mThumbnailSplitter, &QSplitter::splitterMoved, this, [this]() {
         // The splitter can be moved until the bar has a size of zero which makes it invisible.
         const bool isThumbnailBarVisible = d->mThumbnailSplitter->sizes().constLast() > 0;
@@ -777,6 +785,8 @@ void ViewMainPage::openUrls(const QList<QUrl> &allUrls, const QUrl &currentUrl)
 
     d->updateDocumentCountLabel();
     d->mDocumentCountLabel->setVisible(!d->mCompareMode);
+    const auto kind = MimeTypeUtils::urlKind(currentUrl);
+    d->mMoveButton->setVisible(!d->mCompareMode && (kind == MimeTypeUtils::KIND_RASTER_IMAGE || kind == MimeTypeUtils::KIND_SVG_IMAGE));
 }
 
 void ViewMainPage::reload()
@@ -809,6 +819,7 @@ void ViewMainPage::reload()
 
 void ViewMainPage::reset()
 {
+    d->mMoveButton->hide();
     d->mDocumentViewController->reset();
     d->mDocumentViewContainer->reset();
     d->mDocumentViews.clear();

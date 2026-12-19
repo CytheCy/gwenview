@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!DOCTYPE gui SYSTEM "kpartgui.dtd">
-<gui name="gwenview" version="71">
+<gui name="gwenview" version="73">
 
 <MenuBar>
     <Menu name="file" >
@@ -85,6 +85,7 @@
         <Action name="go_start_page"/>
     </Menu>
     <Menu name="settings"><text>Settings</text>
+        <Action name="move_folder"/>
         <Action name="window-colorscheme-menu" group="show_merge"/>
     </Menu>
 </MenuBar>
@@ -100,7 +101,6 @@
     <Action name="go_previous" />
     <Action name="go_next" />
     <Action name="toggle_operations_sidebar" />
-    <Action name="share" />
     <Spacer/>
     <Action name="fullscreen" />
     <Action name="hamburger_menu"/>

@@ -115,10 +115,6 @@ if (HAVE_KACTIVITIES)
     endif()
 endif()
 
-if (KF6Purpose_FOUND)
-    target_link_libraries(gwenview KF6::PurposeWidgets)
-endif()
-
 target_link_libraries(gwenview LINK_INTERFACE_LIBRARIES KF6::KIOCore Qt::Core)
 
 if (HAVE_TIFF)
